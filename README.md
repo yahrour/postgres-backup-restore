@@ -22,7 +22,7 @@ backups/               created at runtime, gitignored
 - **Swap by rename.** The live database becomes `<DB>_old` (kept for rollback) and the restored copy takes its name. Remaining sessions are terminated right before the rename. The next restore refuses to start while an `_old` exists.
 - **No half-written backups.** Backups are built in `backup_<timestamp>_pending/` and renamed only when every dump succeeds.
 - **Roles and settings travel with the data.** `globals.sql` (roles) and `db_settings.sql` (`ALTER DATABASE ... SET`, `ALTER ROLE ... IN DATABASE ... SET`) are replayed on restore.
-- **Compact.** Custom-format dumps with `-Z 6`; restored with `--no-owner`.
+- **Compact.** Custom-format dumps with configurable compression (`COMPRESSION_LEVEL`, default 6); restored with `--no-owner`.
 - **Safe retention.** `RETENTION_DAYS` plus a guaranteed `MIN_KEEP` newest backups. Abandoned `_pending` directories older than a day are removed.
 - **Loud failures.** Optional healthchecks.io pings on start, success and failure. The crontab is validated at startup.
 
@@ -59,13 +59,14 @@ psql -d postgres -c 'DROP DATABASE app_old WITH (FORCE);'
 cp .env.example .env
 ```
 
-All variables except `HEALTHCHECK_URL` are required.
+All variables except `HEALTHCHECK_URL` and `COMPRESSION_LEVEL` are required.
 
 | Variable            | Example       | Meaning                                                     |
 | ------------------- | ------------- | ----------------------------------------------------------- |
 | `POSTGRES_USER`     | `postgres`    | Database superuser                                          |
 | `POSTGRES_PASSWORD` | `change-me`   | Database password. Change this.                             |
 | `BACKUP_SCHEDULE`   | `*/1 * * * *` | Cron expression (supercronic). Every minute is for testing. |
+| `COMPRESSION_LEVEL` | `6`           | pg_dump compression level, 0-9 (0 = none)                   |
 | `RETENTION_DAYS`    | `7`           | Delete backups older than this                              |
 | `MIN_KEEP`          | `3`           | Always keep at least this many, regardless of age           |
 | `HEALTHCHECK_URL`   | _(empty)_     | Optional healthchecks.io ping URL. Empty disables pinging.  |
@@ -107,7 +108,7 @@ See **[docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md)** for prerequisites
 - Encrypted backups.
 - Off-host replication (S3-compatible storage).
 - Automated restore verification into a shadow database.
-- Configurable compression level and dump parallelism (`-j`).
+- Dump parallelism (`-j`), which requires switching to the directory format.
 
 ## License
 

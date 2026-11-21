@@ -37,7 +37,7 @@ safe_name() {
 }
 
 dump_db() {
-  if ! pg_dump -F c -Z 6 -h "$POSTGRES_HOST" -U "$POSTGRES_USER" -d "$1" -f "$2"; then
+  if ! pg_dump -F c -Z "$COMPRESSION_LEVEL" -h "$POSTGRES_HOST" -U "$POSTGRES_USER" -d "$1" -f "$2"; then
     log_error "Failed to backup $1 database"
     return 1;
   fi

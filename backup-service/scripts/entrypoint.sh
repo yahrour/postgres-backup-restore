@@ -20,6 +20,9 @@ require_var BACKUP_DIR
 require_var RETENTION_DAYS
 require_var MIN_KEEP
 
+export COMPRESSION_LEVEL="${COMPRESSION_LEVEL:-6}"
+[[ "$COMPRESSION_LEVEL" =~ ^[0-9]$ ]] || { log_error "COMPRESSION_LEVEL must be 0-9, got: $COMPRESSION_LEVEL"; exit 1; }
+
 echo "${BACKUP_SCHEDULE} /scripts/backup.sh && /scripts/cleanup.sh" > /tmp/crontab
 
 # Verify the crontab syntax
