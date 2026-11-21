@@ -20,16 +20,11 @@ services:
       context: ./backup-service
       dockerfile: ./Dockerfile
     restart: unless-stopped
+    env_file:
+      - ./.env
     environment:
       POSTGRES_HOST: postgres
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE}
       BACKUP_DIR: "/backups"
-      RETENTION_DAYS: ${RETENTION_DAYS}
-      MIN_KEEP: ${MIN_KEEP}
-      HEALTHCHECK_URL: ${HEALTHCHECK_URL}
-      COMPRESSION_LEVEL: ${COMPRESSION_LEVEL}
     volumes:
       - ./backups:/backups:z
     networks:
