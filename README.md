@@ -5,7 +5,7 @@ Scheduled PostgreSQL backups run by Docker Compose, plus a safe, one-command res
 ## Overview
 
 - **`postgres`**: PostgreSQL 18, bound to `127.0.0.1:5432`, with a healthcheck.
-- **`postgres-backup`**: a small Alpine image running `supercronic`. On a cron schedule it dumps the cluster globals (roles), database-level settings, and every non-template database except `postgres`, prunes old backups, and pings [healthchecks.io](https://healthchecks.io).
+- **`postgres-backup`**: a small Alpine image running `supercronic`. On a cron schedule it dumps the cluster globals (roles), database-level settings, and every non-template database except `postgres`, verifies the backup by restoring each dump into a throwaway database, prunes old backups, and pings [healthchecks.io](https://healthchecks.io).
 - **`scripts/restore.sh`**: runs on the host and never touches a live database until its replacement has been restored successfully.
 
 ```
@@ -25,6 +25,7 @@ backups/               created at runtime, gitignored
 - **Compact.** Custom-format dumps with configurable compression (`COMPRESSION_LEVEL`, default 6); restored with `--no-owner`.
 - **Safe retention.** `RETENTION_DAYS` plus a guaranteed `MIN_KEEP` newest backups. Abandoned `_pending` directories older than a day are removed.
 - **Loud failures.** Optional healthchecks.io pings on start, success and failure. The crontab is validated at startup.
+- **Verified backups.** After each backup, `verify.sh` restores every dump into a throwaway database (`verify_tmp`) and fails loudly (healthchecks.io `/fail` ping) if one can't be restored. Toggle with `VERIFY_BACKUPS`.
 
 ## Try it
 
@@ -59,17 +60,20 @@ psql -d postgres -c 'DROP DATABASE app_old WITH (FORCE);'
 cp .env.example .env
 ```
 
-All variables except `HEALTHCHECK_URL` and `COMPRESSION_LEVEL` are required.
+All variables except `HEALTHCHECK_URL`, `COMPRESSION_LEVEL` and `VERIFY_BACKUPS` are required.
 
-| Variable            | Example       | Meaning                                                     |
-| ------------------- | ------------- | ----------------------------------------------------------- |
-| `POSTGRES_USER`     | `postgres`    | Database superuser                                          |
-| `POSTGRES_PASSWORD` | `change-me`   | Database password. Change this.                             |
-| `BACKUP_SCHEDULE`   | `*/1 * * * *` | Cron expression (supercronic). Every minute is for testing. |
-| `COMPRESSION_LEVEL` | `6`           | pg_dump compression level, 0-9 (0 = none)                   |
-| `RETENTION_DAYS`    | `7`           | Delete backups older than this                              |
-| `MIN_KEEP`          | `3`           | Always keep at least this many, regardless of age           |
-| `HEALTHCHECK_URL`   | _(empty)_     | Optional healthchecks.io ping URL. Empty disables pinging.  |
+| Variable            | Example       | Meaning                                                                                    |
+| ------------------- | ------------- | ------------------------------------------------------------------------------------------ |
+| `POSTGRES_USER`     | `postgres`    | Database superuser                                                                         |
+| `POSTGRES_PASSWORD` | `change-me`   | Database password. Change this.                                                            |
+| `BACKUP_SCHEDULE`   | `*/1 * * * *` | Cron expression (supercronic). Every minute is for testing.                                |
+| `COMPRESSION_LEVEL` | `6`           | pg_dump compression level, 0-9 (0 = none)                                                  |
+| `RETENTION_DAYS`    | `7`           | Delete backups older than this                                                             |
+| `MIN_KEEP`          | `3`           | Always keep at least this many, regardless of age                                          |
+| `HEALTHCHECK_URL`   | _(empty)_     | Optional healthchecks.io ping URL. Empty disables pinging.                                 |
+| `VERIFY_BACKUPS`    | `true`        | Restore each new backup into a throwaway database to prove it is usable. `false` disables. |
+
+Verification restores every database on each run, so for large databases it roughly doubles the backup time. Set `VERIFY_BACKUPS=false` to skip it.
 
 ### Start
 
@@ -97,7 +101,7 @@ See **[docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md)** for prerequisites
 
 - **Backups live on the same host as the database.** No off-host copy or replication.
 - **Backups are unencrypted.**
-- **No restore drill.** Nothing verifies a backup is restorable until you need it.
+- **Verification checks restorability, not content.** It proves each dump restores without errors; it does not compare data. An empty database only produces a warning.
 - **Multi-database swaps are not all-or-nothing.** A failure partway leaves some databases restored and some not.
 - **Roles are not rolled back.** `globals.sql` changes live roles before any database is restored, and the `_old` rollback covers databases only.
 - **Database owner, encoding, locale, ACLs and comments are not preserved.** Restored databases are created from `template0` with cluster defaults.
@@ -107,7 +111,6 @@ See **[docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md)** for prerequisites
 
 - Encrypted backups.
 - Off-host replication (S3-compatible storage).
-- Automated restore verification into a shadow database.
 - Dump parallelism (`-j`), which requires switching to the directory format.
 
 ## License
