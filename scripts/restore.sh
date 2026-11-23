@@ -34,6 +34,30 @@ require_var() {
   [[ -n "${!1:-}" ]] || die "Missing required environment variable: $1"
 }
 
+
+WORK_DIR=""
+trap '[[ -z "$WORK_DIR" ]] || rm -rf -- "$WORK_DIR"' EXIT
+
+decrypt_backup() {
+  compgen -G "$BACKUP/*.age" > /dev/null || return 0
+
+  command -v age > /dev/null || die "This backup is encrypted but age is not installed on this host"
+  [[ -n "${AGE_IDENTITY_FILE:-}" && -r "$AGE_IDENTITY_FILE" ]] \
+    || die "This backup is encrypted. Set AGE_IDENTITY_FILE to your readable private key file"
+
+  WORK_DIR=$(mktemp -d)
+  cp -- "$BACKUP/mapping.txt" "$WORK_DIR/"
+
+  local f
+  for f in "$BACKUP"/*.age; do
+    log_info "Decrypting $(basename "$f")"
+    age -d -i "$AGE_IDENTITY_FILE" -o "$WORK_DIR/$(basename "${f%.age}")" "$f" \
+      || die "Could not decrypt $(basename "$f") (wrong key or corrupted file)"
+  done
+
+  BACKUP="$WORK_DIR"
+}
+
 verify_backup() {
   local backups_root="$1"
   local requested="${2:-}"
@@ -52,9 +76,11 @@ verify_backup() {
   [[ -r "$BACKUP" && -x "$BACKUP" ]] || die "Backup directory is not readable: $BACKUP"
   [[ -f "${BACKUP}/mapping.txt" ]] || die "Missing ${BACKUP}/mapping.txt"
 
-  if ! compgen -G "$BACKUP/*.dump" > /dev/null; then
+  if ! compgen -G "$BACKUP/*.dump" > /dev/null && ! compgen -G "$BACKUP/*.dump.age" > /dev/null; then
     die "No *.dump files in $BACKUP"
   fi
+
+  BACKUP_SRC="$BACKUP"
 }
 
 confirm_prompt() {
@@ -66,7 +92,7 @@ confirm_prompt() {
     log_warn "  - $db_name"
   done
 
-  log_info "Backup: $(basename "$BACKUP")"
+  log_info "Backup: $(basename "$BACKUP_SRC")"
 
   [[ "${FORCE:-0}" == "1" ]] && { log_warn "FORCE=1: skipping confirmation"; return 0; }
 
@@ -134,7 +160,7 @@ restore_db_settings() {
 
   log_info "Applying database-level settings"
   psql -X -q -d postgres -v ON_ERROR_STOP=1 -f "$file" \
-    || die "Database-level settings failed AFTER the swap; the restored databases are live. Fix and re-run: psql -d postgres -f $file"
+    || die "Database-level settings failed AFTER the swap; the restored databases are live. Fix the cause, then apply db_settings.sql from ${BACKUP_SRC} (decrypt it with age first if it ends in .age)"
 }
 
 restore_to_tmp() {
@@ -198,21 +224,20 @@ swap_databases() {
 }
 
 check_leftovers_old_dbs() {
-  local dump db_name
+  local mapped_file db_name
 
-  for dump in "$BACKUP"/*.dump; do
-    db_name=$(db_name_for_dump "$dump") || die "No entry for ${dump##*/} in ${BACKUP}/mapping.txt"
+  while IFS=$'\t' read -r mapped_file db_name; do
     if db_exists "${db_name}_old"; then
       die "${db_name}_old exists (rollback copy from the last restore). Drop it once you no longer need it, then re-run."
     fi
-  done
+  done < "${BACKUP}/mapping.txt"
 }
 
 print_summary() {
   local dump db_name size
 
   log_success "Restore complete"
-  log_info "Backup: $(basename "$BACKUP")"
+  log_info "Backup: $(basename "$BACKUP_SRC")"
 
   for dump in "$BACKUP"/*.dump; do
     db_name=$(db_name_for_dump "$dump") || die "No entry for ${dump##*/} in ${BACKUP}/mapping.txt"
@@ -236,6 +261,7 @@ export PGOPTIONS="-c client_min_messages=warning" # hide NOTICE messages
 
 verify_backup "$@"
 check_leftovers_old_dbs
+decrypt_backup
 confirm_prompt
 loop_over_dbs_and_restore
 swap_databases
