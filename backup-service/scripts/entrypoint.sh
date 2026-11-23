@@ -23,7 +23,14 @@ require_var MIN_KEEP
 export COMPRESSION_LEVEL="${COMPRESSION_LEVEL:-6}"
 [[ "$COMPRESSION_LEVEL" =~ ^[0-9]$ ]] || { log_error "COMPRESSION_LEVEL must be 0-9, got: $COMPRESSION_LEVEL"; exit 1; }
 
-echo "${BACKUP_SCHEDULE} /scripts/backup.sh && { /scripts/verify.sh; /scripts/cleanup.sh; }" > /tmp/crontab
+[[ -z "${ENCRYPTION_PUBLIC_KEY:-}" || "$ENCRYPTION_PUBLIC_KEY" =~ ^age1[a-z0-9]{58}$ ]] \
+  || { log_error "ENCRYPTION_PUBLIC_KEY must be an age public key (age1...)"; exit 1; }
+
+export VERIFY_BACKUPS="${VERIFY_BACKUPS:-true}"
+[[ "$VERIFY_BACKUPS" == "true" || "$VERIFY_BACKUPS" == "false" ]] \
+  || { log_error "VERIFY_BACKUPS must be true or false, got: $VERIFY_BACKUPS"; exit 1; }
+
+echo "${BACKUP_SCHEDULE} /scripts/backup.sh && /scripts/cleanup.sh" > /tmp/crontab
 
 # Verify the crontab syntax
 supercronic -test /tmp/crontab
