@@ -26,11 +26,19 @@ export COMPRESSION_LEVEL="${COMPRESSION_LEVEL:-6}"
 [[ -z "${ENCRYPTION_PUBLIC_KEY:-}" || "$ENCRYPTION_PUBLIC_KEY" =~ ^age1[a-z0-9]{58}$ ]] \
   || { log_error "ENCRYPTION_PUBLIC_KEY must be an age public key (age1...)"; exit 1; }
 
+[[ -n "${ENCRYPTION_PUBLIC_KEY:-}" ]] || log_warn "S3_BUCKET is set but ENCRYPTION_PUBLIC_KEY is empty: backups will be uploaded unencrypted"
+
 export VERIFY_BACKUPS="${VERIFY_BACKUPS:-true}"
 [[ "$VERIFY_BACKUPS" == "true" || "$VERIFY_BACKUPS" == "false" ]] \
   || { log_error "VERIFY_BACKUPS must be true or false, got: $VERIFY_BACKUPS"; exit 1; }
 
-echo "${BACKUP_SCHEDULE} /scripts/backup.sh && /scripts/cleanup.sh" > /tmp/crontab
+if [[ -n "${S3_BUCKET:-}" ]]; then
+  require_var AWS_ACCESS_KEY_ID
+  require_var AWS_SECRET_ACCESS_KEY
+  require_var AWS_DEFAULT_REGION
+fi
+
+echo "${BACKUP_SCHEDULE} /scripts/backup.sh && { /scripts/upload.sh; /scripts/cleanup.sh; }" > /tmp/crontab
 
 # Verify the crontab syntax
 supercronic -test /tmp/crontab
