@@ -1,142 +1,60 @@
 # postgres-backup-restore
 
-Scheduled PostgreSQL backups run by Docker Compose, plus a safe, one-command restore script you run on the host.
+Scheduled PostgreSQL backups in Docker Compose, plus a restore script that never touches a live database until its replacement has been restored successfully.
 
-## Overview
+## Why
 
-- **`postgres`**: PostgreSQL 18, bound to `127.0.0.1:5432`, with a healthcheck.
-- **`postgres-backup`**: a small Alpine image running `supercronic`. On a cron schedule it dumps the cluster globals (roles), database-level settings, and every non-template database except `postgres`, verifies each dump by restoring it into a throwaway database, optionally encrypts the backup, prunes old backups, and pings [healthchecks.io](https://healthchecks.io).
-- **`scripts/restore.sh`**: runs on the host and never touches a live database until its replacement has been restored successfully.
+Restores are where backup setups usually fail: a script drops the live database, then finds the dump is truncated. This project is built around that failure.
 
-```
-backup-service/        backup container image: Dockerfile + scripts/
-scripts/restore.sh     the restore, run on the host against the published port
-docs/                  disaster-recovery runbook
-examples/seed.sql      demo data for trying the cycle out
-backups/               created at runtime, gitignored
-```
+## How it works
 
-## Features
+- **Backup** (`postgres-backup` container, cron via `supercronic`): dumps roles, database-level settings and every database except `postgres`. Each dump is test-restored into a throwaway database before the backup is kept.
+- **Atomic backups:** files are built in `backup_<timestamp>_pending/` and renamed only when everything succeeded.
+- **Optional encryption:** [age](https://github.com/FiloSottile/age) public-key encryption. The container can encrypt but never decrypt.
+- **Optional S3 copies:** uploads every backup not yet in S3, with a `COMPLETE` marker written last. Failed uploads are retried on the next run.
+- **Restore** (`scripts/restore.sh`, runs on the host): restores each dump into `<db>_tmp`, and only when all succeed renames the live database to `<db>_old` (rollback copy) and the restored one into place. A failure before the swap leaves live data untouched.
+- **Fetch** (`scripts/fetch-backup.sh`): downloads the newest complete backup from S3 so `restore.sh` works unchanged on a fresh machine.
 
-- **Fails safe.** Each dump is restored into a shadow database `<DB>_tmp` first. If any `pg_restore` fails, the script stops before the swap and live databases are untouched.
-- **Swap by rename.** The live database becomes `<DB>_old` (kept for rollback) and the restored copy takes its name. Remaining sessions are terminated right before the rename. The next restore refuses to start while an `_old` exists.
-- **No half-written backups.** Backups are built in `backup_<timestamp>_pending/` and renamed only when every dump succeeds.
-- **Roles and settings travel with the data.** `globals.sql` (roles) and `db_settings.sql` (`ALTER DATABASE ... SET`, `ALTER ROLE ... IN DATABASE ... SET`) are replayed on restore.
-- **Compact.** Custom-format dumps with configurable compression (`COMPRESSION_LEVEL`, default 6); restored with `--no-owner`.
-- **Verified backups.** During each backup, every dump is restored into a throwaway database (`verify_tmp`) before it is kept. If one can't be restored, no backup is committed and a healthchecks.io `/fail` ping is sent. Toggle with `VERIFY_BACKUPS`.
-- **Encrypted backups (optional).** With `ENCRYPTION_PUBLIC_KEY` set, dumps, `globals.sql` and `db_settings.sql` are encrypted with [age](https://github.com/FiloSottile/age). The container holds only the public key, so it can encrypt but never decrypt. See [Encryption](#encryption).
-- **Safe retention.** `RETENTION_DAYS` plus a guaranteed `MIN_KEEP` newest backups. Abandoned `_pending` directories older than a day are removed.
-- **Loud failures.** Optional healthchecks.io pings on start, success and failure. The crontab is validated at startup.
+## Quick start
 
-## Try it
-
-Needs Docker and PostgreSQL 18 client tools (`psql`, `pg_restore`) on the host.
-
-```bash
-cp .env.example .env              # keeps the every-minute test schedule
-docker compose up -d --build
-
-# Load a small shop dataset into a new "app" database
-docker compose exec -T postgres psql -U postgres -d postgres < examples/seed.sql
-
-# Wait a minute for the first backup, then check it
-sudo ls -l backups/
-
-# Break something, then restore the newest backup
-docker compose exec postgres psql -U postgres -d app -c 'DELETE FROM app.orders;'
-docker compose stop postgres-backup
-export PGHOST=localhost PGPORT=5432 PGUSER=postgres PGPASSWORD=change-me
-sudo -E bash scripts/restore.sh ./backups      # type "yes" at the prompt
-psql -d app -c 'SELECT count(*) FROM app.orders;'   # 16 again
-
-# The pre-restore state is kept as app_old. Drop it once you're happy:
-psql -d postgres -c 'DROP DATABASE app_old WITH (FORCE);'
-```
-
-## Usage
-
-### Configure
+Needs Docker and PostgreSQL 18 client tools (`psql`, `pg_restore`).
 
 ```bash
 cp .env.example .env
+docker compose up -d --build
+docker compose exec -T postgres psql -U postgres -d postgres < examples/seed.sql
+
+# after the first backup (about a minute): break something, then restore
+docker compose exec postgres psql -U postgres -d app -c 'DELETE FROM app.orders;'
+docker compose stop postgres-backup
+export PGHOST=localhost PGPORT=5432 PGUSER=postgres PGPASSWORD=change-me
+sudo -E bash scripts/restore.sh ./backups           # type "yes"
+psql -d app -c 'SELECT count(*) FROM app.orders;'   # 16 again
 ```
 
-All variables except `HEALTHCHECK_URL`, `COMPRESSION_LEVEL`, `VERIFY_BACKUPS` and `ENCRYPTION_PUBLIC_KEY` are required.
+The previous state stays in `app_old`; drop it with `DROP DATABASE app_old WITH (FORCE);` when satisfied.
 
-| Variable                | Example       | Meaning                                                                                 |
-| ----------------------- | ------------- | --------------------------------------------------------------------------------------- |
-| `POSTGRES_USER`         | `postgres`    | Database superuser                                                                      |
-| `POSTGRES_PASSWORD`     | `change-me`   | Database password. Change this.                                                         |
-| `BACKUP_SCHEDULE`       | `*/1 * * * *` | Cron expression (supercronic). Every minute is for testing.                             |
-| `COMPRESSION_LEVEL`     | `6`           | pg_dump compression level, 0-9 (0 = none)                                               |
-| `RETENTION_DAYS`        | `7`           | Delete backups older than this                                                          |
-| `MIN_KEEP`              | `3`           | Always keep at least this many, regardless of age                                       |
-| `HEALTHCHECK_URL`       | _(empty)_     | Optional healthchecks.io ping URL. Empty disables pinging.                              |
-| `VERIFY_BACKUPS`        | `true`        | Restore each dump into a throwaway database to prove it is usable. `false` disables.    |
-| `ENCRYPTION_PUBLIC_KEY` | `age1...`     | Optional age public key. Empty disables encryption. Keep the private key off this host. |
+## Configuration
 
-Verification restores every database on each run, so for large databases it roughly doubles the backup time. Set `VERIFY_BACKUPS=false` to skip it. The database name `verify_tmp` is reserved for it and is dropped on every run, so don't name a real database that.
+Copy `.env.example` to `.env`. Required: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `BACKUP_SCHEDULE`, `RETENTION_DAYS`, `MIN_KEEP`. Optional: `COMPRESSION_LEVEL`, `VERIFY_BACKUPS`, `HEALTHCHECK_URL`, `ENCRYPTION_PUBLIC_KEY`, and `S3_BUCKET` / `S3_PREFIX` / `AWS_*` for uploads.
 
-### Start
+Full variable table, backup layout, encryption steps and IAM policies: [docs/ENCRYPTION_AND_REPLICATION.md](docs/ENCRYPTION_AND_REPLICATION.md).
 
-```bash
-docker compose up
-```
+Encrypted restores need `age` on the host and `AGE_IDENTITY_FILE` pointing to the private key. **Losing the key makes backups unrecoverable.** Use a no-delete IAM user for the container and a read-only one for restores.
 
-Each backup is a directory in `./backups`, created with mode `700` (files `600`), so reading from the host usually needs `sudo`:
+## Documentation
 
-```
-backups/backup_YYYY-MM-DD_HH-MM-SS/
-├── globals.sql          # roles and other cluster-wide objects
-├── db_settings.sql      # database-level settings
-├── mapping.txt          # <dump file>\t<database name> (never encrypted)
-└── <name>-<hash>.dump   # one per database, custom format
-```
+- [Disaster recovery runbook](docs/DISASTER_RECOVERY_RUNBOOK.md): step-by-step restore, rollback, common errors.
+- [Encryption and S3 replication](docs/ENCRYPTION_AND_REPLICATION.md): configuration, key handling, IAM policies.
 
-With encryption on, `globals.sql`, `db_settings.sql` and each `.dump` carry an extra `.age` suffix.
+## Known limitations
 
-A fresh cluster only has the `postgres` database, which is not backed up. Until your app creates its own database, backups contain no `.dump` files and `restore.sh` refuses them with `No *.dump files`.
-
-### Encryption
-
-Encryption is opt-in and uses an age public key, so the backup host can write backups but never read them.
-
-```bash
-# On your own machine, NOT on the backup host
-age-keygen -o backup-key.txt
-# Public key: age1...   -> put this in .env as ENCRYPTION_PUBLIC_KEY
-```
-
-Store `backup-key.txt` (the private key) somewhere safe and off the backup host, such as a password manager. **If you lose it, encrypted backups cannot be recovered.** Test a full decrypt and restore with it before you rely on it.
-
-To restore an encrypted backup, install `age` on the restoring host and point the script at the key:
-
-```bash
-export AGE_IDENTITY_FILE=/path/to/backup-key.txt
-sudo -E bash scripts/restore.sh ./backups
-```
-
-The backup is decrypted into a private temporary directory, which is removed when the script exits.
-
-### Restore
-
-See **[docs/DISASTER_RECOVERY_RUNBOOK.md](docs/DISASTER_RECOVERY_RUNBOOK.md)** for prerequisites, rollback and common errors.
-
-## Known gaps
-
-- **Backups live on the same host as the database.** No off-host copy or replication.
-- **Encryption is opt-in.** Backups are unencrypted unless `ENCRYPTION_PUBLIC_KEY` is set. `mapping.txt` (database names) is never encrypted.
-- **Decrypted data touches disk during a restore.** The decrypted backup lives in a temporary directory (mode `700`) until the script exits, so make sure that location is acceptable and has enough space (`TMPDIR`).
-- **Verification checks restorability, not content.** It proves each dump restores without errors; it does not compare data. An empty database only produces a warning. It runs on the plaintext dump, so it does not test your key, and a restore drill with the private key is the real proof.
-- **Multi-database swaps are not all-or-nothing.** A failure partway leaves some databases restored and some not.
-- **Roles are not rolled back.** `globals.sql` changes live roles before any database is restored, and the `_old` rollback covers databases only.
-- **Database owner, encoding, locale, ACLs and comments are not preserved.** Restored databases are created from `template0` with cluster defaults.
-- **amd64 only.** The Dockerfile downloads the `linux-amd64` supercronic binary.
-
-## Upcoming
-
-- Off-host replication (S3-compatible storage).
-- Dump parallelism (`-j`), which requires switching to the directory format.
+- Logical dumps only: no point-in-time recovery or incremental backups. For large production databases use pgBackRest or WAL-G.
+- Multi-database swaps are not all-or-nothing, and roles are not rolled back.
+- Verification proves a dump restores, not that its content is correct.
+- Database owner, encoding, locale and ACLs are not preserved.
+- No remote retention (use bucket lifecycle rules); local cleanup can outrun uploads during a long S3 outage.
+- amd64 only.
 
 ## License
 
