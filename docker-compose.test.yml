@@ -6,7 +6,7 @@
 services:
   postgres-backup:
     user: "${TEST_UID:?TEST_UID must be set}:${TEST_GID:?TEST_GID must be set}"
-    env_file:
+    env_file: !override
       - ./tests/test.env
     volumes:
       - "${TEST_BACKUPS_DIR:?TEST_BACKUPS_DIR must be set}:/backups:z"
