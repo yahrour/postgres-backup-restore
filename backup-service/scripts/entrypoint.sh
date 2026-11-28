@@ -3,6 +3,7 @@
 set -e
 
 log_error()   { echo "[ERROR] $1"; }
+log_warn()    { echo "[WARNING] $1"; }
 log_info()    { echo "[INFO] $1"; }
 
 require_var() {
@@ -26,7 +27,9 @@ export COMPRESSION_LEVEL="${COMPRESSION_LEVEL:-6}"
 [[ -z "${ENCRYPTION_PUBLIC_KEY:-}" || "$ENCRYPTION_PUBLIC_KEY" =~ ^age1[a-z0-9]{58}$ ]] \
   || { log_error "ENCRYPTION_PUBLIC_KEY must be an age public key (age1...)"; exit 1; }
 
-[[ -n "${ENCRYPTION_PUBLIC_KEY:-}" ]] || log_warn "S3_BUCKET is set but ENCRYPTION_PUBLIC_KEY is empty: backups will be uploaded unencrypted"
+if [[ -n "${S3_BUCKET:-}" && -z "${ENCRYPTION_PUBLIC_KEY:-}" ]]; then
+  log_warn "S3_BUCKET is set but ENCRYPTION_PUBLIC_KEY is empty: backups will be uploaded unencrypted"
+fi
 
 export VERIFY_BACKUPS="${VERIFY_BACKUPS:-true}"
 [[ "$VERIFY_BACKUPS" == "true" || "$VERIFY_BACKUPS" == "false" ]] \

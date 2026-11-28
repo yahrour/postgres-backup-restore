@@ -140,7 +140,8 @@ dump_pg_cluster() {
 
   for db_name in "${db_names[@]}"; do
     if [ "$db_name" != "postgres" ]; then
-        local file="$(safe_name "$db_name").dump";
+        local file
+        file="$(safe_name "$db_name").dump"
         add_key_value "$file" "$db_name"
         dump_db "$db_name" "$PENDING_PATH/$file.tmp" || return 1
         if [[ "$VERIFY_BACKUPS" == "true" ]]; then

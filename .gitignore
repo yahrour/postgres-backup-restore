@@ -1,2 +1,15 @@
-backups/
+# --- Secrets (never commit) ---
 .env
+backup-key.txt
+*.age
+
+# --- Generated / runtime state ---
+backups/
+*.dump
+*.dump.age
+*.tmp
+
+# --- Editor and OS noise ---
+.DS_Store
+*~
+*.swp

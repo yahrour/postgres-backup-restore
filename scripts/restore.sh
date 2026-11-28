@@ -165,8 +165,9 @@ restore_db_settings() {
 
 restore_to_tmp() {
   local dump="$1"
-  local dump_file=$(basename "$dump")
-  local db_name tmp_db toc list
+  local dump_file db_name tmp_db toc list
+
+  dump_file=$(basename "$dump")
 
   db_name=$(db_name_for_dump "$dump") || die "No entry for $dump_file in ${BACKUP}/mapping.txt"
   tmp_db="${db_name}_tmp"

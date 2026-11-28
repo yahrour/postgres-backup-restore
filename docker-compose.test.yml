@@ -1,0 +1,12 @@
+# Test-only override, layered on docker-compose.yml by tests/helpers.bash.
+# It only tweaks what tests need beyond the base file:
+# - write backups to a test-owned directory instead of the root-owned ./backups
+# - run as the invoking user so the host can read those files
+# - use tests/test.env instead of the .env
+services:
+  postgres-backup:
+    user: "${TEST_UID:?TEST_UID must be set}:${TEST_GID:?TEST_GID must be set}"
+    env_file:
+      - ./tests/test.env
+    volumes:
+      - "${TEST_BACKUPS_DIR:?TEST_BACKUPS_DIR must be set}:/backups:z"
