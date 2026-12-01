@@ -16,9 +16,7 @@ services:
       timeout: 5s
       retries: 20
   postgres-backup:
-    build:
-      context: ./backup-service
-      dockerfile: ./Dockerfile
+    build: ./backup-service
     restart: unless-stopped
     env_file:
       - ./.env
@@ -38,4 +36,3 @@ volumes:
 
 networks:
   app_network:
-    driver: bridge
