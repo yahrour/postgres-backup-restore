@@ -15,7 +15,7 @@ log_warn()    { echo "[WARNING] $1"; }
 TIMESTAMP=$(date +"%Y-%m-%d_%H-%M-%S")
 BACKUP_PATH="$BACKUP_DIR/backup_${TIMESTAMP}"   # final directory name
 PENDING_PATH="${BACKUP_PATH}_pending"           # where files are built until the backup is complete
-GLOBAL_SQL="$PENDING_PATH/globals.sql.tmp"
+GLOBAL_SQL="$PENDING_PATH/globals.sql"
 VERIFY_DB="verify_tmp"
 export PGPASSWORD="$POSTGRES_PASSWORD"
 export PGOPTIONS="-c client_min_messages=warning" # hide NOTICE messages
@@ -36,11 +36,11 @@ ping_healthcheck() {
 
 ENCRYPTION_PUBLIC_KEY="${ENCRYPTION_PUBLIC_KEY:-}"
 
-# Encrypt "<name>.tmp" into "<name>.age.tmp" and delete the plaintext
+# Encrypt "<name>" into "<name>.age" and delete the plaintext
 protect() {
   local plain="$1"
   [[ -n "$ENCRYPTION_PUBLIC_KEY" ]] || return 0
-  if ! age -r "$ENCRYPTION_PUBLIC_KEY" -o "${plain%.tmp}.age.tmp" "$plain"; then
+  if ! age -r "$ENCRYPTION_PUBLIC_KEY" -o "$plain.age" "$plain"; then
     log_error "Failed to encrypt $(basename "$plain")"
     return 1
   fi
@@ -98,7 +98,7 @@ add_key_value() {
 
 dump_db_settings() {
   local work="$PENDING_PATH/schema_all.sql.work"
-  local out="$PENDING_PATH/db_settings.sql.tmp"
+  local out="$PENDING_PATH/db_settings.sql"
 
   if ! pg_dumpall -h "$POSTGRES_HOST" -U "$POSTGRES_USER" --schema-only -f "$work"; then
     log_error "Failed to dump cluster schema for database settings"
@@ -143,11 +143,11 @@ dump_pg_cluster() {
         local file
         file="$(safe_name "$db_name").dump"
         add_key_value "$file" "$db_name"
-        dump_db "$db_name" "$PENDING_PATH/$file.tmp" || return 1
+        dump_db "$db_name" "$PENDING_PATH/$file" || return 1
         if [[ "$VERIFY_BACKUPS" == "true" ]]; then
-          verify_dump "$PENDING_PATH/$file.tmp" "$db_name" || return 1
+          verify_dump "$PENDING_PATH/$file" "$db_name" || return 1
         fi
-        protect "$PENDING_PATH/$file.tmp" || return 1
+        protect "$PENDING_PATH/$file" || return 1
     fi
   done
 }
@@ -156,13 +156,6 @@ log_info "Starting database backup at $TIMESTAMP"
 
 ping_healthcheck /start
 if dump_pg_cluster; then
-
-  # Strip .tmp from every file in the pending directory
-  for file in "$PENDING_PATH"/*.tmp
-  do
-      mv -n -- "$file" "${file%.tmp}"
-  done
-
   # rename the backup directory to mark it as completed
   mv -n -- "$PENDING_PATH" "$BACKUP_PATH"
   ping_healthcheck
