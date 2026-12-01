@@ -4,6 +4,8 @@
 
 Scheduled PostgreSQL backups in Docker Compose, plus a restore script that never touches a live database until its replacement has been restored successfully.
 
+![Demo: back up, delete the data, restore it](docs/demo.gif)
+
 ## Why
 
 Restores are where backup setups usually fail: a script drops the live database, then finds the dump is truncated. This project is built around that failure, and the CI job proves it end to end, it seeds a database, backs it up, deletes the data, restores, and checks the rows are back.
