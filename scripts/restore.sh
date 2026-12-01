@@ -66,8 +66,9 @@ verify_backup() {
   if [[ -n "$requested" ]]; then
     BACKUP="$requested"
   else
+    # Names are timestamps, so the last one sorted is the newest
     latest=$(find "$backups_root" -mindepth 1 -maxdepth 1 -type d -name 'backup_*' ! -name '*pending' \
-               -printf '%T@\t%p\n' 2>/dev/null | sort -nr | head -n 1 | cut -f2- || true)
+               2>/dev/null | sort | tail -n 1 || true)
     [[ -n "$latest" ]] || die "No backup_* directory found in $backups_root"
     BACKUP="$latest"
   fi
