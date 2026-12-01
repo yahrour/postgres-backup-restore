@@ -97,12 +97,7 @@ confirm_prompt() {
 
   [[ "${FORCE:-0}" == "1" ]] && { log_warn "FORCE=1: skipping confirmation"; return 0; }
 
-  # Without a terminal read fails at EOF, and set -e would abort
-  if [[ ! -t 0 ]]; then
-    die "No terminal to confirm on. Re-run with FORCE=1 to skip the prompt."
-  fi
-
-  read -r -p "Type 'yes' to continue: " answer || die "Aborted"
+  read -r -p "Type 'yes' to continue: " answer || die "Aborted (no input; use FORCE=1 to skip the prompt)"
   [[ "$answer" == "yes" ]] || die "Aborted"
 }
 
