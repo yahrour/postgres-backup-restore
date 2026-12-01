@@ -109,7 +109,7 @@ while IFS=$'\t' read -r file _; do
 done < "$PENDING/mapping.txt"
 (( count > 0 )) || die "Backup contains no databases"
 
-for f in "globals.sql.age" "db_settings.sql"; do
+for f in "globals.sql" "db_settings.sql"; do
   if [[ ! -f "$PENDING/$f" && ! -f "$PENDING/$f.age" ]]; then
     die "Download incomplete: $f is missing"
   fi
