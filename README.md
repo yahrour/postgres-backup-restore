@@ -71,7 +71,6 @@ Encrypted restores need `age` on the host and `AGE_IDENTITY_FILE` pointing to th
 - Verification proves a dump restores, not that its content is correct.
 - Database owner, encoding, locale and ACLs are not preserved.
 - No remote retention (use bucket lifecycle rules); local cleanup can outrun uploads during a long S3 outage.
-- amd64 only.
 
 ## License
 
