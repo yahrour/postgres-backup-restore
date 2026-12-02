@@ -2,7 +2,6 @@
 
 set -euo pipefail
 
-# Logging
 if [[ -t 1 ]]; then
   RED='\033[0;31m'; BLUE='\033[0;34m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 else
@@ -95,6 +94,7 @@ confirm_prompt() {
 
   log_info "Backup: $(basename "$BACKUP_SRC")"
 
+  # FORCE=1 is for scripted restores (tests, demo); it only skips the prompt.
   [[ "${FORCE:-0}" == "1" ]] && { log_warn "FORCE=1: skipping confirmation"; return 0; }
 
   read -r -p "Type 'yes' to continue: " answer || die "Aborted (no input; use FORCE=1 to skip the prompt)"
@@ -186,7 +186,7 @@ restore_to_tmp() {
 loop_over_dbs_and_restore() {
   local dump
 
-  # globals.sql holds cluster-wide objects (roles, etc...)
+  # globals.sql holds cluster-wide objects (roles, grants)
   if [[ -f "${BACKUP}/globals.sql" ]]; then
     log_info "Executing globals.sql"
     restore_globals "${BACKUP}/globals.sql"

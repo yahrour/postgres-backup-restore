@@ -2,6 +2,8 @@
 
 set -e
 
+# Newest first, then skip the MIN_KEEP most recent: whatever is left is old
+# enough to be a retention candidate, however old RETENTION_DAYS says that is.
 while IFS= read -r dir; do
   if [[ -n "$(find "$dir" -maxdepth 0 -mtime +"$RETENTION_DAYS" -print)" ]]; then
     rm -rf -- "$dir"

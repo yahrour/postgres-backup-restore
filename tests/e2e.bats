@@ -17,7 +17,6 @@ teardown_file() {
   stop_stack
 }
 
-# Helper: count orders in the live `app` database.
 orders_count() {
   psql_query app 'SELECT count(*) FROM app.orders;'
 }
@@ -50,11 +49,9 @@ orders_count() {
   local latest
   latest="$(latest_backup)"
 
-  # Break the live database.
   psql_query app 'DELETE FROM app.orders;'
   [ "$(orders_count)" -eq 0 ]
 
-  # Stop writers, restore, and check the data is back.
   compose stop postgres-backup
   run_restore "$BACKUPS_DIR" "$latest"
   compose start postgres-backup
@@ -82,7 +79,6 @@ orders_count() {
 
   run bash -c "FORCE=1 bash '${PROJECT_ROOT}/scripts/restore.sh' '${BACKUPS_DIR}' '${broken}'" || true
 
-  # Live data is unchanged and no rollback copy was created.
   [ "$(orders_count)" -eq 16 ]
   [ "$(psql_query postgres "SELECT 1 FROM pg_database WHERE datname='app_old';")" = "" ]
 

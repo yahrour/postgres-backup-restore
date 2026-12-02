@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# If empty it means replication disabled
+# No bucket configured means replication is off
 [[ -n "${S3_BUCKET:-}" ]] || exit 0
 
 log_info()  { echo "[INFO] $1"; }
@@ -43,8 +43,7 @@ upload_backup() {
 }
 
 failed=0
-# Oldest first
-# _pending directories are excluded
+# Oldest first, so a backlog clears in order.
 while IFS= read -r backup; do
   name=$(basename "$backup")
   rc=0

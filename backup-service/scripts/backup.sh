@@ -2,16 +2,14 @@
 
 set -euo pipefail
 
-# Set default permissions for new created backups .dump (only the owner have access)
+# Backups hold real data: everything we create is owner only
 umask 077
 
-# Logging
 log_info()    { echo "[INFO] $1"; }
 log_success() { echo "[SUCCESS] $1"; }
 log_error()   { echo "[ERROR] $1"; }
 log_warn()    { echo "[WARNING] $1"; }
 
-# Vars
 TIMESTAMP=$(date +"%Y-%m-%d_%H-%M-%S")
 BACKUP_PATH="$BACKUP_DIR/backup_${TIMESTAMP}"   # final directory name
 PENDING_PATH="${BACKUP_PATH}_pending"           # where files are built until the backup is complete
@@ -27,7 +25,6 @@ drop_verify_db() {
 # Remove the pending directory on any exit. After a failure or a stop, it removes leftovers.
 trap 'rm -rf -- "$PENDING_PATH"; [[ "$VERIFY_BACKUPS" == "true" ]] && { drop_verify_db || true; }' EXIT
 
-# Utils
 ping_healthcheck() {
   local suffix="${1:-}"
   [[ -n "${HEALTHCHECK_URL:-}" ]] || return 0
@@ -36,8 +33,7 @@ ping_healthcheck() {
 
 ENCRYPTION_PUBLIC_KEY="${ENCRYPTION_PUBLIC_KEY:-}"
 
-# Encrypt "<name>" into "<name>.age" and delete the plaintext
-protect() {
+encrypt_in_place() {
   local plain="$1"
   [[ -n "$ENCRYPTION_PUBLIC_KEY" ]] || return 0
   if ! age -r "$ENCRYPTION_PUBLIC_KEY" -o "$plain.age" "$plain"; then
@@ -73,9 +69,12 @@ verify_dump() {
   fi
 }
 
+# A dump file name must be filesystem-safe, so unsafe characters collapse to '_'.
+# Two database names can collapse to the same string, so a hash of the original
+# keeps them distinct; mapping.txt maps the result back to the real name.
 safe_name() {
   local name="$1"
-  local clean="${name//[^A-Za-z0-9_-]/_}"          # replace unsafe characters
+  local clean="${name//[^A-Za-z0-9_-]/_}"
   local hash
   hash=$(printf '%s' "$name" | sha1sum | cut -c1-8)
   echo "${clean:0:40}-${hash}"
@@ -108,7 +107,7 @@ dump_db_settings() {
   # grep exits 1 when nothing matches, which is fine (no settings configured)
   grep -E '^ALTER (DATABASE .+ SET |ROLE .+ IN DATABASE .+ SET )' "$work" > "$out" || true
   rm -f -- "$work"
-  protect "$out" || return 1
+  encrypt_in_place "$out" || return 1
 }
 
 
@@ -117,16 +116,17 @@ dump_pg_cluster() {
 
   touch "${PENDING_PATH}/mapping.txt"
 
-  # Dump Cluster-Wide Globals (Roles, etc...)
   if ! pg_dumpall -h "$POSTGRES_HOST" -U "$POSTGRES_USER" --globals-only > "$GLOBAL_SQL"; then
     log_error "Failed to dump cluster-wide globals"
     return 1;
   fi
 
-  protect "$GLOBAL_SQL" || return 1
+  encrypt_in_place "$GLOBAL_SQL" || return 1
 
   dump_db_settings || return 1
 
+  # Templates and the verify database are excluded here; "postgres" is skipped in
+  # the loop below, so an empty cluster is still an error rather than a no-op.
   local -a db_names
   mapfile -t db_names < <(
     psql -h "$POSTGRES_HOST" -U "$POSTGRES_USER" -d postgres -Atc \
@@ -147,7 +147,7 @@ dump_pg_cluster() {
         if [[ "$VERIFY_BACKUPS" == "true" ]]; then
           verify_dump "$PENDING_PATH/$file" "$db_name" || return 1
         fi
-        protect "$PENDING_PATH/$file" || return 1
+        encrypt_in_place "$PENDING_PATH/$file" || return 1
     fi
   done
 }
@@ -156,7 +156,6 @@ log_info "Starting database backup at $TIMESTAMP"
 
 ping_healthcheck /start
 if dump_pg_cluster; then
-  # rename the backup directory to mark it as completed
   mv -n -- "$PENDING_PATH" "$BACKUP_PATH"
   ping_healthcheck
   log_success "Backup successfully created: $BACKUP_PATH"

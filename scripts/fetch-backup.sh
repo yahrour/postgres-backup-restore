@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-# Logging
 if [[ -t 2 ]]; then
   RED='\033[0;31m'; BLUE='\033[0;34m'; GREEN='\033[0;32m'; NC='\033[0m'
 else
@@ -93,7 +92,6 @@ aws_or_die "download $NAME" \
   aws s3 sync --only-show-errors --exclude COMPLETE \
     "s3://$S3_BUCKET/${PREFIX}${NAME}/" "$PENDING/"
 
-# Integrity check
 [[ -f "$PENDING/mapping.txt" ]] || die "mapping.txt missing from download"
 
 count=0

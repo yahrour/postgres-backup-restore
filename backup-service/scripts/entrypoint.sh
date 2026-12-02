@@ -43,7 +43,6 @@ fi
 
 echo "${BACKUP_SCHEDULE} /scripts/backup.sh && { /scripts/upload.sh; /scripts/cleanup.sh; }" > /tmp/crontab
 
-# Verify the crontab syntax
 supercronic -test /tmp/crontab
 
 log_info "Backup service started (Schedule: ${BACKUP_SCHEDULE})"

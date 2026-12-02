@@ -46,7 +46,6 @@ psql_query() {
   psql -X -q -tA -v ON_ERROR_STOP=1 -d "$db" -c "$sql"
 }
 
-# Start the stack and wait until postgres answers.
 start_stack() {
   compose up -d --build
   local _
@@ -65,7 +64,7 @@ stop_stack() {
   [[ -n "${TEST_BACKUPS_DIR:-}" && -d "$TEST_BACKUPS_DIR" ]] && rm -rf -- "$TEST_BACKUPS_DIR"
 }
 
-# Seed the demo database exactly like the README's quick start.
+# Same command as the README's quick start.
 seed_demo() {
   compose exec -T postgres psql -U "${PGUSER}" -d postgres < "${PROJECT_ROOT}/examples/seed.sql"
 }
