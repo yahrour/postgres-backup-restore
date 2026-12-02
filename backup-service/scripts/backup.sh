@@ -156,7 +156,8 @@ log_info "Starting database backup at $TIMESTAMP"
 
 ping_healthcheck /start
 if dump_pg_cluster; then
-  mv -n -- "$PENDING_PATH" "$BACKUP_PATH"
+  [[ -e "$BACKUP_PATH" ]] && { log_error "$BACKUP_PATH already exists"; exit 1; }
+  mv -- "$PENDING_PATH" "$BACKUP_PATH"
   ping_healthcheck
   log_success "Backup successfully created: $BACKUP_PATH"
 else
