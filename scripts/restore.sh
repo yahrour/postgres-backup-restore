@@ -140,7 +140,7 @@ restore_globals() {
   fi
 
   if [[ "$skipped" -gt 0 ]]; then
-    log_warn "Globals: $skipped statement(s) skipped (already applied)"
+    log_info "Globals: $skipped statement(s) skipped (already applied)"
   fi
 }
 
